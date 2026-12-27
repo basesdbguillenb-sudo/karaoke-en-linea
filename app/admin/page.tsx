@@ -13,24 +13,34 @@ export default function AdminModule() {
   const [nuevaPass, setNuevaPass] = useState('');
   const [usuarioSeleccionado, setUsuarioSeleccionado] = useState('');
 
-  // 1. SISTEMA DE LOGIN PARA EL ADMIN
+  // 1. SISTEMA DE LOGIN SEGURO DEL LADO DEL SERVIDOR PARA EL ADMIN
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    const { data } = await supabase
-      .from('usuarios')
-      .select('*')
-      .eq('usuario', loginUser.toLowerCase())
-      .eq('password', loginPass)
-      .single();
-
-    if (data && data.rol === 'admin') {
-      setIsAuth(true);
-      await supabase.from('log_ingresos').insert([{ usuario: data.usuario, evento: 'INGRESO ADMIN EXITOSO' }]);
-      cargarDatos();
-    } else {
-      await supabase.from('log_ingresos').insert([{ usuario: loginUser || 'Desconocido', evento: 'INTENTO ADMIN FALLIDO' }]);
-      alert("Credenciales incorrectas o no tienes permisos de Administrador.");
+    try {
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mode: 'audit_admin',
+          usuario: loginUser.toLowerCase(),
+          password: loginPass,
+        }),
+      });
+      const json = await res.json();
+      if (json.ok) {
+        setIsAuth(true);
+        cargarDatos();
+      } else {
+        alert(json.error || 'Credenciales incorrectas o no tienes permisos de Administrador.');
+      }
+    } catch {
+      alert('Error de conexión al validar credenciales.');
     }
+  };
+
+  const handleLogout = async () => {
+    await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
+    setIsAuth(false);
   };
 
   // 2. CARGAR BASE DE DATOS
@@ -78,7 +88,7 @@ export default function AdminModule() {
       <div className="max-w-6xl mx-auto">
         <div className="flex justify-between items-center mb-8 pb-4 border-b border-gray-800">
           <h1 className="text-3xl font-black text-red-500 tracking-widest">PANEL DE CONTROL (AUDITORÍA)</h1>
-          <button onClick={() => setIsAuth(false)} className="bg-gray-800 hover:bg-gray-700 px-4 py-2 rounded text-sm font-bold">Cerrar Sesión</button>
+          <button onClick={handleLogout} className="bg-gray-800 hover:bg-gray-700 px-4 py-2 rounded text-sm font-bold">Cerrar Sesión</button>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-8">

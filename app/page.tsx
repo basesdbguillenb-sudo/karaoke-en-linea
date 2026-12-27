@@ -75,7 +75,19 @@ const Toast = ({ message, type, onClose }: { message: string, type: 'success' | 
   );
 };
 
-const ReproductorNativo = memo(({ videoId, onEnd, visible }: { videoId: string | null, onEnd: () => void, visible: boolean }) => {
+const ReproductorNativo = memo(({
+  videoId,
+  onEnd,
+  visible,
+  cancionActual,
+  cola = [],
+}: {
+  videoId: string | null;
+  onEnd: () => void;
+  visible: boolean;
+  cancionActual?: Cancion | null;
+  cola?: Cancion[];
+}) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const playerRef = useRef<any>(null);
   const onEndRef = useRef(onEnd);
@@ -136,8 +148,71 @@ const ReproductorNativo = memo(({ videoId, onEnd, visible }: { videoId: string |
     }
   }, [videoId, visible]);
 
+  const siguientePrincipal = cola.length > 0 ? cola[0] : null;
+  const siguientesAdicionales = cola.slice(1, 4);
+  const restantesEnFila = Math.max(0, cola.length - 4);
+
   return (
     <div className={`fixed top-0 left-0 w-screen h-screen z-[9999] bg-black transition-opacity duration-500 ${visible ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'}`}>
+        {/* Barra Superior en Reproducción: Listado de siguientes turnos */}
+        <div className="absolute top-0 left-0 right-0 z-[10000] pointer-events-none px-4 sm:px-8 pt-3 pb-6 bg-gradient-to-b from-black/95 via-gray-950/75 to-transparent">
+          <div className="flex items-center gap-3 overflow-hidden">
+            {cancionActual && (
+              <div className="bg-purple-950/85 backdrop-blur-md border border-purple-500/60 rounded-xl px-3.5 py-2 shrink-0 max-w-[220px] shadow-lg">
+                <p className="text-[10px] font-black uppercase tracking-widest text-purple-300">
+                  Cantando Ahora
+                </p>
+                <p className="text-sm font-black text-white truncate">
+                  🎤 {cancionActual.cantante || 'Invitado'}
+                </p>
+              </div>
+            )}
+
+            {siguientePrincipal ? (
+              <div className="flex items-center gap-2.5 overflow-hidden flex-1">
+                <div className="bg-amber-950/90 backdrop-blur-md border-2 border-yellow-400/90 rounded-xl px-4 py-1.5 shrink-0 max-w-xs sm:max-w-md shadow-[0_0_20px_rgba(250,204,21,0.3)]">
+                  <p className="text-[10px] font-black uppercase tracking-widest text-yellow-300">
+                    👉 Siguiente Canción (Turno #1)
+                  </p>
+                  <p className="text-sm sm:text-base font-black text-yellow-400 truncate">
+                    🎤 {siguientePrincipal.cantante || 'Invitado'}{' '}
+                    <span className="text-xs font-semibold text-gray-200">
+                      — {siguientePrincipal.titulo}
+                    </span>
+                  </p>
+                </div>
+
+                {siguientesAdicionales.map((item, idx) => (
+                  <div
+                    key={item.id}
+                    className="hidden md:block bg-gray-900/85 backdrop-blur-md border border-gray-700/80 rounded-xl px-3.5 py-1.5 shrink-0 max-w-[220px]"
+                  >
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-purple-300">
+                      Turno #{idx + 2}
+                    </p>
+                    <p className="text-xs font-black text-white truncate">
+                      🎤 {item.cantante || 'Invitado'}
+                    </p>
+                    <p className="text-[10px] text-gray-300 truncate">{item.titulo}</p>
+                  </div>
+                ))}
+
+                {restantesEnFila > 0 && (
+                  <div className="hidden lg:flex items-center bg-purple-900/85 border border-purple-500/50 text-purple-100 text-xs font-black px-3 py-2 rounded-xl shrink-0">
+                    +{restantesEnFila} más en cola
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="bg-gray-900/80 backdrop-blur-md border border-gray-700/70 rounded-xl px-4 py-2">
+                <p className="text-xs font-bold text-gray-300">
+                  Siguiente turno: <span className="text-yellow-400">Pista libre</span> — pide la próxima canción desde DJ Remote
+                </p>
+              </div>
+            )}
+          </div>
+        </div>
+
         <div ref={containerRef} className="w-full h-full relative" />
         <button 
           onClick={() => onEndRef.current()}
@@ -261,7 +336,13 @@ function TvScreen({ cliente, onLogout }: { cliente: Cliente, onLogout: () => voi
 
   return (
     <div className="flex h-screen bg-gray-900 text-white font-sans overflow-hidden">
-      <ReproductorNativo videoId={cancionActual ? extraerYouTubeId(cancionActual.youtube_url) : null} onEnd={procesarFinDeCancion} visible={fase === 'cantando'} />
+      <ReproductorNativo
+        videoId={cancionActual ? extraerYouTubeId(cancionActual.youtube_url) : null}
+        onEnd={procesarFinDeCancion}
+        visible={fase === 'cantando'}
+        cancionActual={cancionActual}
+        cola={cola}
+      />
 
       <div className="flex-1 flex flex-col p-6 relative">
         <div className="flex justify-between items-center mb-6 bg-gray-800 p-4 rounded-xl border border-gray-700">
@@ -269,6 +350,15 @@ function TvScreen({ cliente, onLogout }: { cliente: Cliente, onLogout: () => voi
           <div className="flex gap-4 items-center">
             <span className="text-green-400 font-mono">Tiempo Restante: {Math.floor(horasRestantes)}h {Math.floor((horasRestantes % 1) * 60)}m</span>
             <div className="bg-purple-600 px-6 py-2 rounded-lg text-xl font-mono font-bold">PIN: {codigoSala}</div>
+            <a
+              href={`/qr?usuario=${encodeURIComponent(cliente.usuario)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="bg-gray-700 hover:bg-gray-600 px-3.5 py-2 rounded-lg text-sm font-bold text-purple-200 transition-colors"
+              title="Abrir Código QR de esta sala"
+            >
+              📱 QR
+            </a>
             <button onClick={onLogout} className="text-sm text-gray-400 hover:text-white">Salir</button>
           </div>
         </div>
@@ -713,9 +803,12 @@ function AdminDashboard({ onLogout }: { onLogout: () => void }) {
       )}
 
       <div className="max-w-7xl mx-auto">
-        <div className="flex justify-between items-center mb-10 border-b border-gray-800 pb-4">
+        <div className="flex flex-wrap justify-between items-center mb-10 border-b border-gray-800 pb-4 gap-3">
           <h1 className="text-4xl font-black tracking-widest text-purple-500 drop-shadow-[0_0_15px_rgba(147,51,234,0.4)]">KARAOKE ADMIN</h1>
-          <button onClick={onLogout} className="bg-gray-800 px-6 py-2 rounded-lg font-bold hover:bg-gray-700 transition-colors">Salir del Sistema</button>
+          <div className="flex items-center gap-3">
+            <a href="/qr" target="_blank" rel="noopener noreferrer" className="bg-purple-600 hover:bg-purple-500 px-5 py-2 rounded-lg font-bold transition-colors text-sm shadow-lg">📱 Link y Código QR</a>
+            <button onClick={onLogout} className="bg-gray-800 px-6 py-2 rounded-lg font-bold hover:bg-gray-700 transition-colors">Salir del Sistema</button>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 xl:grid-cols-3 gap-8">
@@ -910,6 +1003,7 @@ function AdminDashboard({ onLogout }: { onLogout: () => void }) {
                               )}
                             </td>
                             <td className="py-4 px-3 text-right opacity-50 group-hover:opacity-100 transition-opacity whitespace-nowrap">
+                              <a href={`/qr?usuario=${encodeURIComponent(c.usuario)}`} target="_blank" rel="noopener noreferrer" className="text-purple-400 hover:text-purple-300 mr-4 font-bold text-sm transition-colors border-b border-transparent hover:border-purple-400 pb-1">📱 QR</a>
                               <button onClick={() => iniciarEdicion(c)} className="text-blue-400 hover:text-blue-300 mr-4 font-bold text-sm transition-colors border-b border-transparent hover:border-blue-400 pb-1">Editar</button>
                               <button onClick={() => solicitarEliminacion(c.id, c.usuario)} className="text-red-500 hover:text-red-400 font-bold text-sm transition-colors border-b border-transparent hover:border-red-500 pb-1">Eliminar</button>
                             </td>
@@ -942,47 +1036,58 @@ export default function AppRouter() {
   const [clienteActual, setClienteActual] = useState<Cliente | null>(null);
   const [toast, setToast] = useState<{ message: string, type: 'error' | 'success' } | null>(null);
 
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      const preUser = params.get('usuario') || params.get('sala');
+      if (preUser) setUsuario(preUser);
+    }
+  }, []);
+
   const handleLogin = async (e: React.FormEvent, targetView: 'tv' | 'remote' | 'admin') => {
     e.preventDefault();
-
-    // Consultamos la Base de Datos para cualquier usuario que intente ingresar
-    const { data, error } = await supabase.from('usuarios').select('*').eq('usuario', usuario).eq('password', password).limit(1);
-    const clienteEncontrado = data && data.length > 0 ? data[0] : null;
-
-    // LÓGICA DE SEGURIDAD EXCLUSIVA PARA EL ADMINISTRADOR
-    if (targetView === 'admin') {
-      if (clienteEncontrado && clienteEncontrado.usuario === 'admin') {
-         // Existe en base de datos y la clave es correcta
-         setView('admin');
-         return;
-      } else if (usuario === 'admin' && password === 'admin123') {
-         // Fallback de Emergencia: La base de datos no tiene al admin, pero se usa la clave default de emergencia
-         setView('admin');
-         return;
-      } else {
-         // Intentó entrar como admin pero falló todo
-         setToast({ message: 'Credenciales de administrador incorrectas.', type: 'error' });
-         return;
-      }
-    }
-
-    // LÓGICA NORMAL PARA CLIENTES DE TV Y DJ
-    if (error || !clienteEncontrado) {
-      setToast({ message: 'Credenciales incorrectas o usuario inexistente.', type: 'error' });
+    if (!usuario.trim() || !password) {
+      setToast({ message: 'Por favor ingresa tu usuario y contraseña.', type: 'error' });
       return;
     }
 
-    if (!clienteEncontrado.fecha_activacion) {
-      const ahora = new Date().toISOString();
-      await supabase.from('usuarios').update({ fecha_activacion: ahora }).eq('id', clienteEncontrado.id);
-      clienteEncontrado.fecha_activacion = ahora;
-    }
+    try {
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mode: 'main',
+          targetView,
+          usuario: usuario.trim(),
+          password,
+        }),
+      });
+      const json = await res.json();
 
-    setClienteActual(clienteEncontrado as Cliente);
-    setView(targetView);
+      if (!json.ok) {
+        setToast({
+          message: json.error || 'Credenciales incorrectas o usuario inexistente.',
+          type: 'error',
+        });
+        return;
+      }
+
+      if (targetView === 'admin') {
+        setView('admin');
+        return;
+      }
+
+      if (json.cliente) {
+        setClienteActual(json.cliente as Cliente);
+        setView(targetView);
+      }
+    } catch {
+      setToast({ message: 'Error de conexión al iniciar sesión.', type: 'error' });
+    }
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
     setClienteActual(null);
     setUsuario('');
     setPassword('');
@@ -1039,10 +1144,16 @@ export default function AppRouter() {
               ENTRAR DJ
             </button>
           </div>
-          <div className="pt-4">
+          <div className="pt-3 space-y-2">
              <button onClick={(e) => handleLogin(e, 'admin')} className="w-full bg-transparent hover:bg-gray-800/50 text-gray-500 hover:text-gray-300 font-bold py-3 rounded-xl transition-colors text-sm border border-transparent hover:border-gray-700">
                Acceso a Panel Administrativo
              </button>
+             <a
+               href={usuario.trim() ? `/qr?usuario=${encodeURIComponent(usuario.trim())}` : '/qr'}
+               className="block text-center w-full bg-gray-950/70 hover:bg-gray-800/70 text-purple-400 hover:text-purple-300 font-bold py-2.5 rounded-xl transition-colors text-xs border border-gray-800"
+             >
+               📱 Ver Link y Código QR de Acceso
+             </a>
           </div>
         </form>
       </div>

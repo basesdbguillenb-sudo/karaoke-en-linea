@@ -19,45 +19,46 @@ export default function RemoteControl() {
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
+    if (!isAuth || salaId) return;
     const inicializarSala = async () => {
       const { data } = await supabase.from('salas').select('id').eq('codigo_sala', 'KARAOKE-HOME').single();
       if (data) setSalaId(data.id);
     };
     inicializarSala();
-  }, []);
+  }, [isAuth, salaId]);
 
-  // SISTEMA DE ACCESO SIMPLIFICADO PARA INVITADOS
+  // SISTEMA DE ACCESO SEGURO PARA INVITADOS (VALIDADO EN SERVIDOR)
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!nombreInvitado || !claveAcceso) return;
 
-    // Buscamos la contraseña del usuario 'dj' en tu base de datos para usarla como clave de la fiesta
-    const { data } = await supabase
-      .from('usuarios')
-      .select('password')
-      .eq('usuario', 'dj')
-      .single();
-
-    const claveFiesta = data ? data.password : '1234';
-
-    // Si la clave es correcta o si usan el código de sala de emergencia
-    if (claveAcceso === claveFiesta || claveAcceso === 'KARAOKE-HOME') {
-      setIsAuth(true);
-      setUsuarioActivo(nombreInvitado);
-      setCantante(nombreInvitado); // Pre-llenamos automáticamente el nombre del cantante
-      
-      // Registramos en la bitácora que un invitado entró
-      await supabase.from('log_ingresos').insert([{ 
-        usuario: nombreInvitado, 
-        evento: 'INVITADO CONECTADO AL REMOTE' 
-      }]);
-    } else {
-      await supabase.from('log_ingresos').insert([{ 
-        usuario: nombreInvitado, 
-        evento: 'INTENTO FALLIDO DE INVITADO' 
-      }]);
-      alert("Clave de la fiesta incorrecta. Pregúntale al anfitrión.");
+    try {
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mode: 'guest_remote',
+          nombreInvitado,
+          claveAcceso,
+        }),
+      });
+      const json = await res.json();
+      if (json.ok) {
+        if (json.salaId) setSalaId(json.salaId);
+        setIsAuth(true);
+        setUsuarioActivo(json.nombreInvitado || nombreInvitado);
+        setCantante(json.nombreInvitado || nombreInvitado);
+      } else {
+        alert(json.error || 'Clave de la fiesta incorrecta. Pregúntale al anfitrión.');
+      }
+    } catch {
+      alert('Error de conexión al entrar a la fiesta.');
     }
+  };
+
+  const handleLogout = async () => {
+    await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
+    setIsAuth(false);
   };
 
   const agregarCancion = async (e: React.FormEvent) => {
@@ -130,7 +131,7 @@ export default function RemoteControl() {
     <div className="min-h-screen bg-gray-950 text-white p-6 flex flex-col items-center">
       <div className="w-full max-w-md bg-gray-900 rounded-2xl shadow-[0_0_20px_rgba(147,51,234,0.3)] border border-purple-500/30 overflow-hidden">
         <div className="bg-purple-600 p-6 text-center relative">
-          <button onClick={() => setIsAuth(false)} className="absolute top-4 right-4 text-xs bg-purple-800 px-3 py-1 rounded font-bold hover:bg-purple-900">Salir</button>
+          <button onClick={handleLogout} className="absolute top-4 right-4 text-xs bg-purple-800 px-3 py-1 rounded font-bold hover:bg-purple-900">Salir</button>
           <h1 className="text-2xl font-black tracking-widest text-white">DJ REMOTE</h1>
           <p className="text-purple-200 text-sm mt-1">Estrella actual: <span className="font-black text-yellow-300">{usuarioActivo}</span></p>
         </div>

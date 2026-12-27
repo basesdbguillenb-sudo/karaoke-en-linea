@@ -219,10 +219,26 @@ async function performKaraokeYouTubeSearch(rawQuery: string) {
   return { ok: true, query: karaokeQuery, results, error: null };
 }
 
+import { checkRateLimit, getClientIp } from '../../../lib/serverSecurity';
+
 export async function GET(request: Request) {
+  const ip = getClientIp(request);
+  const rate = checkRateLimit(`yt_search:${ip}`, 60, 60_000);
+  if (!rate.allowed) {
+    return Response.json(
+      {
+        ok: false,
+        query: '',
+        results: [],
+        error: { message: `Demasiadas búsquedas seguidas. Espera ${rate.retryAfterSec}s.` },
+      },
+      { status: 429 }
+    );
+  }
+
   try {
     const { searchParams } = new URL(request.url);
-    const rawQ = searchParams.get('q') || '';
+    const rawQ = (searchParams.get('q') || '').slice(0, 120);
     const response = await performKaraokeYouTubeSearch(rawQ);
     return Response.json(response);
   } catch (err: any) {
@@ -239,9 +255,23 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const ip = getClientIp(request);
+  const rate = checkRateLimit(`yt_search:${ip}`, 60, 60_000);
+  if (!rate.allowed) {
+    return Response.json(
+      {
+        ok: false,
+        query: '',
+        results: [],
+        error: { message: `Demasiadas búsquedas seguidas. Espera ${rate.retryAfterSec}s.` },
+      },
+      { status: 429 }
+    );
+  }
+
   try {
     const body = await request.json();
-    const rawQ = typeof body?.q === 'string' ? body.q : '';
+    const rawQ = typeof body?.q === 'string' ? body.q.slice(0, 120) : '';
     const response = await performKaraokeYouTubeSearch(rawQ);
     return Response.json(response);
   } catch (err: any) {
