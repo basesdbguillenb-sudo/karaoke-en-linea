@@ -9,6 +9,7 @@ import {
   getBrowserSavedScriptUrl,
   setBrowserSavedScriptUrl,
 } from '../lib/sheetsConfig';
+import YouTubeKaraokeSearch, { SelectedYouTubeTrack } from '../components/YouTubeKaraokeSearch';
 
 type Cancion = {
   id: string;
@@ -328,6 +329,8 @@ function RemoteDashboard({ cliente, onLogout }: { cliente: Cliente, onLogout: ()
   const [historial, setHistorial] = useState<any[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
   const [toast, setToast] = useState<{ message: string, type: 'success' | 'error' | 'info' } | null>(null);
+  const [tituloPrecargado, setTituloPrecargado] = useState<{ url: string; title: string } | null>(null);
+  const cantanteInputRef = useRef<HTMLInputElement>(null);
 
   const fetchHistorial = async (id: string) => {
      try {
@@ -374,6 +377,15 @@ function RemoteDashboard({ cliente, onLogout }: { cliente: Cliente, onLogout: ()
     return () => { isMounted = false; };
   }, [cliente.id, cliente.usuario]);
 
+  const seleccionarPistaDeYouTube = (track: SelectedYouTubeTrack) => {
+    setUrl(track.url);
+    setTituloPrecargado({ url: track.url, title: track.title });
+    setToast({ message: "¡Enlace copiado y pegado automáticamente!", type: 'info' });
+    if (!cantante.trim()) {
+      setTimeout(() => cantanteInputRef.current?.focus(), 80);
+    }
+  };
+
   const enviarCancion = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!salaId) {
@@ -385,7 +397,10 @@ function RemoteDashboard({ cliente, onLogout }: { cliente: Cliente, onLogout: ()
       return;
     }
 
-    const tituloReal = await obtenerTituloYouTube(url);
+    const tituloReal =
+      tituloPrecargado && tituloPrecargado.url === url
+        ? tituloPrecargado.title
+        : await obtenerTituloYouTube(url);
     
     const { error: errorCola } = await supabase.from('lista_reproduccion').insert([{ 
       sala_id: salaId, youtube_url: url, titulo: tituloReal, cantante, estado: 'en_espera' 
@@ -409,11 +424,13 @@ function RemoteDashboard({ cliente, onLogout }: { cliente: Cliente, onLogout: ()
 
     setUrl('');
     setCantante('');
+    setTituloPrecargado(null);
     await fetchHistorial(cliente.id);
   };
 
   const cargarDesdeHistorial = (h: any) => {
     setUrl(h.youtube_url);
+    if (h.titulo) setTituloPrecargado({ url: h.youtube_url, title: h.titulo });
     if (h.cantante) setCantante(h.cantante);
     window.scrollTo({ top: 0, behavior: 'smooth' });
     setToast({ message: "Pista cargada lista para enviar", type: 'info' });
@@ -434,13 +451,18 @@ function RemoteDashboard({ cliente, onLogout }: { cliente: Cliente, onLogout: ()
       </div>
 
       <form onSubmit={enviarCancion} className="bg-gray-800 p-6 rounded-2xl shadow-[0_0_20px_rgba(0,0,0,0.5)] mb-8 border border-gray-700">
+        <YouTubeKaraokeSearch
+          currentUrl={url}
+          onSelectTrack={seleccionarPistaDeYouTube}
+        />
+
         <div className="mb-5">
           <label className="block text-sm font-bold mb-2 text-gray-300">🔗 Enlace de YouTube</label>
-          <input type="url" required value={url} onChange={(e) => setUrl(e.target.value)} className="w-full bg-gray-950 border border-gray-700 rounded-lg p-3 text-white focus:border-purple-500 focus:ring-1 focus:ring-purple-500 outline-none transition-all" placeholder="Pega el link aquí..." />
+          <input type="url" required value={url} onChange={(e) => setUrl(e.target.value)} className={`w-full bg-gray-950 border rounded-lg p-3 text-white focus:border-purple-500 focus:ring-1 focus:ring-purple-500 outline-none transition-all ${url ? 'border-emerald-600/80' : 'border-gray-700'}`} placeholder="Se pega automático al elegir arriba o pega tu link..." />
         </div>
         <div className="mb-6">
           <label className="block text-sm font-bold mb-2 text-gray-300">🎤 Nombre / Cantante</label>
-          <input type="text" required value={cantante} onChange={(e) => setCantante(e.target.value)} className="w-full bg-gray-950 border border-gray-700 rounded-lg p-3 text-white focus:border-purple-500 focus:ring-1 focus:ring-purple-500 outline-none transition-all" placeholder="¿Quién va a cantar?" />
+          <input ref={cantanteInputRef} type="text" required value={cantante} onChange={(e) => setCantante(e.target.value)} className="w-full bg-gray-950 border border-gray-700 rounded-lg p-3 text-white focus:border-purple-500 focus:ring-1 focus:ring-purple-500 outline-none transition-all" placeholder="¿Quién va a cantar?" />
         </div>
         <button type="submit" className="w-full bg-purple-600 hover:bg-purple-500 font-black tracking-wider py-4 rounded-xl text-lg shadow-[0_0_15px_rgba(147,51,234,0.4)] transition-transform hover:scale-105 active:scale-95">
           ENVIAR A PANTALLA

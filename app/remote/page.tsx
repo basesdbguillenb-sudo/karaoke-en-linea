@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { supabase } from '../../lib/supabaseClient';
+import YouTubeKaraokeSearch from '../../components/YouTubeKaraokeSearch';
 
 export default function RemoteControl() {
   // ESTADOS DE SEGURIDAD PARA INVITADOS
@@ -135,9 +136,17 @@ export default function RemoteControl() {
         </div>
 
         <form onSubmit={agregarCancion} className="p-6 space-y-5">
+          <YouTubeKaraokeSearch
+            currentUrl={url}
+            onSelectTrack={(track) => {
+              setUrl(track.url);
+              setNombreCancion(track.title);
+            }}
+          />
+
           <div>
             <label className="block text-sm font-bold text-purple-400 mb-2">1. Enlace de YouTube</label>
-            <input type="text" required placeholder="Pega el link aquí..." value={url} onChange={(e) => setUrl(e.target.value)} className="w-full bg-black border border-gray-700 rounded-lg p-3 text-white focus:border-purple-500 outline-none" />
+            <input type="text" required placeholder="Se llena solo al buscar arriba o pega el link..." value={url} onChange={(e) => setUrl(e.target.value)} className="w-full bg-black border border-gray-700 rounded-lg p-3 text-white focus:border-purple-500 outline-none" />
           </div>
           
           <div>
