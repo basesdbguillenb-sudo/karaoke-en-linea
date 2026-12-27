@@ -28,10 +28,12 @@ export default function KaraokeQrPage() {
 
   const targetUrl = (() => {
     const cleanBase = baseOrigin.replace(/\/$/, '');
-    if (targetRoute === 'remote') {
-      return `${cleanBase}/remote`;
-    }
     const cleanSala = salaPin.trim();
+    if (targetRoute === 'remote') {
+      return cleanSala
+        ? `${cleanBase}/remote?sala=${encodeURIComponent(cleanSala.toUpperCase())}`
+        : `${cleanBase}/remote`;
+    }
     if (cleanSala) {
       return `${cleanBase}/?usuario=${encodeURIComponent(cleanSala)}`;
     }

@@ -7,6 +7,8 @@ export interface KaraokeSession {
   role: SessionRole;
   userId: string;
   usuario: string;
+  salaId?: string;
+  clienteId?: string;
   exp: number;
 }
 

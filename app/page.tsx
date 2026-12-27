@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState, useRef, memo, useCallback } from 'react';
+import QRCode from 'qrcode';
 import { supabase } from '../lib/supabaseClient';
 import {
   DEFAULT_GOOGLE_SCRIPT_URL,
@@ -234,6 +235,23 @@ function TvScreen({ cliente, onLogout }: { cliente: Cliente, onLogout: () => voi
   const [fase, setFase] = useState<'espera' | 'anunciando' | 'cantando' | 'calificando'>('espera');
   const [puntaje, setPuntaje] = useState<number | null>(null);
   const [horasRestantes, setHorasRestantes] = useState(calcularHorasRestantes(cliente.fecha_activacion, cliente.dias_asignados));
+  const [qrSalaDataUrl, setQrSalaDataUrl] = useState('');
+
+  useEffect(() => {
+    const origin =
+      typeof window !== 'undefined' && window.location.hostname !== 'localhost'
+        ? window.location.origin
+        : 'https://karaoke-en-linea.vercel.app';
+    const guestRoomUrl = `${origin.replace(/\/$/, '')}/remote?sala=${encodeURIComponent(codigoSala)}`;
+    QRCode.toDataURL(guestRoomUrl, {
+      width: 240,
+      margin: 2,
+      errorCorrectionLevel: 'M',
+      color: { dark: '#1e1b4b', light: '#ffffff' },
+    })
+      .then((url) => setQrSalaDataUrl(url))
+      .catch(() => {});
+  }, [codigoSala]);
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -245,7 +263,11 @@ function TvScreen({ cliente, onLogout }: { cliente: Cliente, onLogout: () => voi
   useEffect(() => {
     let isMounted = true;
     const inicializarSala = async () => {
-      const { data: salas } = await supabase.from('salas').select('*').eq('cliente_id', cliente.id).limit(1);
+      const { data: salas, error } = await supabase.from('salas').select('*').eq('cliente_id', cliente.id).limit(1);
+      if (error?.message?.includes('No autorizado')) {
+        onLogout();
+        return;
+      }
       if (!salas || salas.length === 0) {
         const { data: nuevaSala } = await supabase.from('salas').insert([{ codigo_sala: codigoSala, cliente_id: cliente.id }]).select('*').limit(1);
         if (isMounted && nuevaSala && nuevaSala.length > 0) setSalaId(nuevaSala[0].id);
@@ -255,12 +277,16 @@ function TvScreen({ cliente, onLogout }: { cliente: Cliente, onLogout: () => voi
     };
     inicializarSala();
     return () => { isMounted = false; };
-  }, [codigoSala, cliente.id]);
+  }, [codigoSala, cliente.id, onLogout]);
 
   useEffect(() => {
     if (!salaId) return;
     const cargarCola = async () => {
-      const { data } = await supabase.from('lista_reproduccion').select('*').eq('sala_id', salaId).order('creado_en', { ascending: true });
+      const { data, error } = await supabase.from('lista_reproduccion').select('*').eq('sala_id', salaId).order('creado_en', { ascending: true });
+      if (error?.message?.includes('No autorizado')) {
+        onLogout();
+        return;
+      }
       if (data) {
         const pendientes = data.filter((c: Cancion) => c.estado === 'en_espera');
         const actual = data.find((c: Cancion) => c.estado === 'reproduciendo');
@@ -284,7 +310,7 @@ function TvScreen({ cliente, onLogout }: { cliente: Cliente, onLogout: () => voi
       .subscribe();
 
     return () => { supabase.removeChannel(channel); };
-  }, [salaId]);
+  }, [salaId, onLogout]);
 
   useEffect(() => {
     let timer: NodeJS.Timeout;
@@ -378,10 +404,18 @@ function TvScreen({ cliente, onLogout }: { cliente: Cliente, onLogout: () => voi
             </div>
           )}
           {fase === 'espera' && (
-            <div className="text-center text-gray-500">
-               <div className="text-7xl mb-4 animate-bounce">🎤</div>
-               <p className="text-4xl font-semibold mb-4 text-gray-300">Pista Libre</p>
-               <p className="text-2xl">Envía una canción desde el DJ Remote</p>
+            <div className="text-center text-gray-400 flex flex-col items-center px-6">
+               <div className="text-6xl mb-3 animate-bounce">🎤</div>
+               <p className="text-4xl font-semibold mb-2 text-gray-200">Pista Libre</p>
+               <p className="text-xl mb-6 text-gray-400">Escanea el QR con tu celular o entra al DJ Remote con el PIN <span className="text-purple-400 font-mono font-black">{codigoSala}</span></p>
+               {qrSalaDataUrl && (
+                 <div className="bg-white p-3.5 rounded-2xl shadow-[0_0_35px_rgba(147,51,234,0.4)] flex flex-col items-center">
+                   <img src={qrSalaDataUrl} alt={`QR Sala ${codigoSala}`} className="w-40 h-40 object-contain" />
+                   <span className="mt-1.5 text-[11px] font-black uppercase tracking-wider text-purple-900">
+                     SALA: {codigoSala}
+                   </span>
+                 </div>
+               )}
             </div>
           )}
         </div>
@@ -435,7 +469,11 @@ function RemoteDashboard({ cliente, onLogout }: { cliente: Cliente, onLogout: ()
       try {
         if (!cliente?.id) return;
 
-        let { data: salas } = await supabase.from('salas').select('*').eq('cliente_id', cliente.id).limit(1);
+        let { data: salas, error: salasError } = await supabase.from('salas').select('*').eq('cliente_id', cliente.id).limit(1);
+        if (salasError?.message?.includes('No autorizado')) {
+          onLogout();
+          return;
+        }
         let sala = salas && salas.length > 0 ? salas[0] : null;
         
         if (!sala) {
@@ -465,7 +503,7 @@ function RemoteDashboard({ cliente, onLogout }: { cliente: Cliente, onLogout: ()
     
     cargarDatos();
     return () => { isMounted = false; };
-  }, [cliente.id, cliente.usuario]);
+  }, [cliente.id, cliente.usuario, onLogout]);
 
   const seleccionarPistaDeYouTube = (track: SelectedYouTubeTrack) => {
     setUrl(track.url);

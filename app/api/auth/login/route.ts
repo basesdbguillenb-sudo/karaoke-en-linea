@@ -252,78 +252,138 @@ export async function POST(request: Request) {
     }
 
     // =========================================================================
-    // MODO 3: LOGIN DE INVITADOS (/remote en app/remote/page.tsx)
+    // MODO 3: LOGIN DE INVITADOS (/remote conectado a la Sala real de la TV)
     // =========================================================================
     if (mode === 'guest_remote') {
       const nombreInvitado = sanitizeSheetTextField(body.nombreInvitado, 60);
-      const claveAcceso = String(body.claveAcceso || '').trim();
+      const codigoSalaRaw = sanitizeSheetTextField(
+        body.codigoSala ?? body.claveAcceso ?? '',
+        60
+      );
 
-      if (!nombreInvitado || !claveAcceso) {
-        return Response.json({ ok: false, error: 'Datos incompletos.' }, { status: 400 });
+      if (!nombreInvitado || !codigoSalaRaw) {
+        return Response.json(
+          { ok: false, error: 'Ingresa tu nombre y el PIN de la Sala que aparece en la TV.' },
+          { status: 400 }
+        );
       }
 
-      const djLookup = await executeServerDbOperation({
-        action: 'select',
-        table: 'usuarios',
-        columns: '*',
-        filters: [{ op: 'eq', column: 'usuario', value: 'dj' }],
-        limit: 1,
-      });
-      const djRow =
-        Array.isArray(djLookup?.data) && djLookup.data.length > 0 ? djLookup.data[0] : null;
-      const claveFiesta = djRow?.password ? String(djRow.password) : '1234';
+      const normalizedInputUpper = codigoSalaRaw.toUpperCase();
+      const normalizedInputLower = codigoSalaRaw.toLowerCase();
 
-      const validPin =
-        timingSafeStringEqual(claveAcceso, claveFiesta) ||
-        timingSafeStringEqual(claveAcceso, 'KARAOKE-HOME');
+      const [usersRes, salasRes] = await Promise.all([
+        executeServerDbOperation({
+          action: 'select',
+          table: 'usuarios',
+          columns: '*',
+        }),
+        executeServerDbOperation({
+          action: 'select',
+          table: 'salas',
+          columns: '*',
+        }),
+      ]);
 
-      if (!validPin) {
+      const allUsers = Array.isArray(usersRes?.data) ? usersRes.data : [];
+      const allSalas = Array.isArray(salasRes?.data) ? salasRes.data : [];
+
+      // 1. Buscar cliente dueño por usuario (PIN mostrado en la TV = cliente.usuario.toUpperCase())
+      let ownerUser = allUsers.find(
+        (u: any) =>
+          u &&
+          String(u.usuario || '').toLowerCase() !== 'admin' &&
+          String(u.usuario || '').toLowerCase() === normalizedInputLower
+      );
+
+      // 2. O buscar por codigo_sala existente en tabla salas
+      let targetSala = ownerUser
+        ? allSalas.find((s: any) => s && String(s.cliente_id) === String(ownerUser.id))
+        : allSalas.find(
+            (s: any) =>
+              s && String(s.codigo_sala || '').toUpperCase() === normalizedInputUpper
+          );
+
+      if (!ownerUser && targetSala?.cliente_id) {
+        ownerUser = allUsers.find(
+          (u: any) => u && String(u.id) === String(targetSala.cliente_id)
+        );
+      }
+
+      // Si existe cliente pero aún no había abierto la TV para crear su fila en salas, la inicializamos igual que TvScreen
+      if (ownerUser && !targetSala) {
+        const createdSala = await executeServerDbOperation({
+          action: 'insert',
+          table: 'salas',
+          rows: [
+            {
+              codigo_sala: String(ownerUser.usuario).toUpperCase(),
+              cliente_id: String(ownerUser.id),
+            },
+          ],
+          columns: '*',
+          limit: 1,
+        });
+        if (Array.isArray(createdSala?.data) && createdSala.data.length > 0) {
+          targetSala = createdSala.data[0];
+        }
+      }
+
+      if (!targetSala) {
         const brute = checkRateLimit(failBucketKey, 8, 60_000);
         await executeServerDbOperation({
           action: 'insert',
           table: 'log_ingresos',
-          rows: [{ usuario: nombreInvitado, evento: 'INTENTO FALLIDO DE INVITADO' }],
+          rows: [
+            {
+              usuario: nombreInvitado,
+              evento: `INTENTO FALLIDO SALA: ${normalizedInputUpper}`,
+            },
+          ],
         });
         return Response.json(
           {
             ok: false,
             error: !brute.allowed
               ? 'Demasiados intentos fallidos. Espera un minuto.'
-              : 'Clave de la fiesta incorrecta. Pregúntale al anfitrión.',
+              : 'Sala no encontrada. Escribe el PIN exacto que aparece arriba en la TV (ej: GUILLEN3).',
           },
           { status: !brute.allowed ? 429 : 401 }
         );
       }
 
+      // Verificar vigencia de suscripción si la sala pertenece a un cliente SaaS
+      if (ownerUser && ownerUser.fecha_activacion && Number(ownerUser.dias_asignados) > 0) {
+        const inicio = new Date(String(ownerUser.fecha_activacion)).getTime();
+        const horasTotales = Number(ownerUser.dias_asignados) * 24;
+        const horasTranscurridas = (Date.now() - inicio) / (1000 * 60 * 60);
+        if (!isNaN(inicio) && horasTotales - horasTranscurridas <= 0) {
+          return Response.json(
+            { ok: false, error: 'El tiempo de suscripción de esta sala ha finalizado.' },
+            { status: 403 }
+          );
+        }
+      }
+
+      const resolvedSalaId = String(targetSala.id);
+      const resolvedCodigoSala = ownerUser
+        ? String(ownerUser.usuario).toUpperCase()
+        : String(targetSala.codigo_sala || normalizedInputUpper).toUpperCase();
+      const resolvedClienteId = ownerUser
+        ? String(ownerUser.id)
+        : targetSala.cliente_id
+        ? String(targetSala.cliente_id)
+        : '';
+
       await executeServerDbOperation({
         action: 'insert',
         table: 'log_ingresos',
-        rows: [{ usuario: nombreInvitado, evento: 'INVITADO CONECTADO AL REMOTE' }],
+        rows: [
+          {
+            usuario: nombreInvitado,
+            evento: `INVITADO CONECTADO A SALA ${resolvedCodigoSala}`,
+          },
+        ],
       });
-
-      const salaLookup = await executeServerDbOperation({
-        action: 'select',
-        table: 'salas',
-        columns: 'id, codigo_sala',
-        filters: [{ op: 'eq', column: 'codigo_sala', value: 'KARAOKE-HOME' }],
-        limit: 1,
-      });
-      let salaId =
-        Array.isArray(salaLookup?.data) && salaLookup.data.length > 0
-          ? salaLookup.data[0].id
-          : null;
-
-      if (!salaId) {
-        const anySala = await executeServerDbOperation({
-          action: 'select',
-          table: 'salas',
-          columns: 'id',
-          limit: 1,
-        });
-        if (Array.isArray(anySala?.data) && anySala.data.length > 0) {
-          salaId = anySala.data[0].id;
-        }
-      }
 
       const signingKey = await getServerSigningKey(false);
       const token = signSessionToken(
@@ -331,12 +391,20 @@ export async function POST(request: Request) {
           role: 'guest',
           userId: `guest:${nombreInvitado}`,
           usuario: nombreInvitado,
+          salaId: resolvedSalaId,
+          clienteId: resolvedClienteId || undefined,
         },
         signingKey
       );
 
       return Response.json(
-        { ok: true, nombreInvitado, salaId },
+        {
+          ok: true,
+          nombreInvitado,
+          salaId: resolvedSalaId,
+          codigoSala: resolvedCodigoSala,
+          clienteId: resolvedClienteId || null,
+        },
         { headers: { 'Set-Cookie': buildSessionSetCookie(token) } }
       );
     }

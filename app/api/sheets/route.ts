@@ -316,11 +316,12 @@ export async function POST(request: Request) {
       }
     }
 
-    // 4. Reglas para rol 'guest' (Invitados en /remote)
+    // 4. Reglas para rol 'guest' (Invitados en /remote vinculados a una Sala de TV específica)
     if (session.role === 'guest') {
       const allowedGuestOp =
         (table === 'salas' && action === 'select') ||
         (table === 'lista_reproduccion' && (action === 'select' || action === 'insert')) ||
+        (table === 'historial_canciones' && action === 'insert' && Boolean(session.clienteId)) ||
         (table === 'log_ingresos' && action === 'insert');
 
       if (!allowedGuestOp) {
@@ -334,7 +335,14 @@ export async function POST(request: Request) {
         const rawRows = Array.isArray(body.rows) ? body.rows : [body.rows];
         body.rows = rawRows.map((r: any) => ({
           ...(r || {}),
+          sala_id: session.salaId || r?.sala_id,
           estado: 'en_espera',
+        }));
+      } else if (table === 'historial_canciones' && action === 'insert' && session.clienteId) {
+        const rawRows = Array.isArray(body.rows) ? body.rows : [body.rows];
+        body.rows = rawRows.map((r: any) => ({
+          ...(r || {}),
+          cliente_id: session.clienteId,
         }));
       }
     }
