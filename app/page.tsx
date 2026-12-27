@@ -1,18 +1,14 @@
 'use client';
 
 import React, { useEffect, useState, useRef, memo, useCallback } from 'react';
-
-// Motor de conexión dinámico para evitar bloqueos del compilador (Turbopack) con módulos externos
-let supabase: any;
-
-const initSupabase = () => {
-  if (supabase) return;
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://tunombredeproyecto.supabase.co'; 
-  const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'tu-clave-anonima';
-  if (typeof window !== 'undefined' && (window as any).supabase) {
-    supabase = (window as any).supabase.createClient(supabaseUrl, supabaseKey);
-  }
-};
+import { supabase } from '../lib/supabaseClient';
+import {
+  DEFAULT_GOOGLE_SCRIPT_URL,
+  KARAOKE_SPREADSHEET_NAME,
+  KARAOKE_SPREADSHEET_URL,
+  getBrowserSavedScriptUrl,
+  setBrowserSavedScriptUrl,
+} from '../lib/sheetsConfig';
 
 type Cancion = {
   id: string;
@@ -502,7 +498,97 @@ function AdminDashboard({ onLogout }: { onLogout: () => void }) {
   const [toast, setToast] = useState<{ message: string, type: 'success' | 'error' | 'info' } | null>(null);
   const [confirmModal, setConfirmModal] = useState<{ isOpen: boolean, idToDelete: string | null, userName: string }>({ isOpen: false, idToDelete: null, userName: '' });
 
-  useEffect(() => { cargarClientes(); }, []);
+  const [scriptUrlInput, setScriptUrlInput] = useState('');
+  const [sheetsInfo, setSheetsInfo] = useState<{
+    configured: boolean;
+    mode: string;
+    scriptUrlMasked: string;
+    tables: Record<string, number> | null;
+  }>({ configured: false, mode: 'checking', scriptUrlMasked: '', tables: null });
+  const [isConnectingSheets, setIsConnectingSheets] = useState(false);
+  const [isMigratingSheets, setIsMigratingSheets] = useState(false);
+
+  const verificarEstadoSheets = useCallback(async () => {
+    try {
+      const headers: Record<string, string> = {};
+      const localUrl = getBrowserSavedScriptUrl();
+      if (localUrl) headers['x-google-script-url'] = localUrl;
+      const res = await fetch('/api/sheets?ping=1', { headers, cache: 'no-store' });
+      const data = await res.json();
+      setSheetsInfo({
+        configured: Boolean(data.configured),
+        mode: data.mode || 'supabase_fallback',
+        scriptUrlMasked: data.scriptUrlMasked || '',
+        tables: data.tables || null,
+      });
+    } catch {
+      // Silencioso para no interrumpir la operación del panel
+    }
+  }, []);
+
+  useEffect(() => {
+    setScriptUrlInput(getBrowserSavedScriptUrl() || DEFAULT_GOOGLE_SCRIPT_URL);
+    cargarClientes();
+    verificarEstadoSheets();
+  }, [verificarEstadoSheets]);
+
+  const conectarGoogleScript = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!scriptUrlInput.trim()) return;
+    setIsConnectingSheets(true);
+    try {
+      const res = await fetch('/api/sheets', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'set_script_url', scriptUrl: scriptUrlInput.trim() }),
+      });
+      const json = await res.json();
+      if (!json.ok || json.error) {
+        setToast({ message: json?.error?.message || 'Error al verificar Google Apps Script', type: 'error' });
+      } else {
+        setBrowserSavedScriptUrl(scriptUrlInput.trim());
+        setToast({ message: `¡Conectado a ${KARAOKE_SPREADSHEET_NAME} con éxito!`, type: 'success' });
+        await verificarEstadoSheets();
+        await cargarClientes();
+      }
+    } catch (err: any) {
+      setToast({ message: err?.message || 'Fallo de red al conectar Google Script', type: 'error' });
+    } finally {
+      setIsConnectingSheets(false);
+    }
+  };
+
+  const migrarTablasASheets = async () => {
+    setIsMigratingSheets(true);
+    try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      const localUrl = getBrowserSavedScriptUrl();
+      if (localUrl) headers['x-google-script-url'] = localUrl;
+
+      const res = await fetch('/api/sheets', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          action: 'migrate_from_supabase',
+          scriptUrl: scriptUrlInput.trim() || localUrl || undefined,
+        }),
+      });
+      const json = await res.json();
+      if (json.error) {
+        setToast({ message: `Error migrando: ${json.error.message}`, type: 'error' });
+      } else {
+        const counts = json.data || {};
+        const total = Object.values(counts).reduce((a: number, b: any) => a + Number(b || 0), 0);
+        setToast({ message: `¡Migración exitosa! ${total} registros cargados en ${KARAOKE_SPREADSHEET_NAME}.`, type: 'success' });
+        await verificarEstadoSheets();
+        await cargarClientes();
+      }
+    } catch (err: any) {
+      setToast({ message: err?.message || 'Error al ejecutar migración', type: 'error' });
+    } finally {
+      setIsMigratingSheets(false);
+    }
+  };
 
   const cargarClientes = async () => {
     // Excluimos al usuario 'admin' de la lista de clientes visibles
@@ -666,6 +752,72 @@ function AdminDashboard({ onLogout }: { onLogout: () => void }) {
               </form>
             </div>
 
+            {/* Tarjeta: Motor Google Sheets (Karaoke_SaaS_DB + Apps Script) */}
+            <div className="bg-gray-900 p-6 rounded-2xl border border-emerald-800/60 shadow-2xl relative overflow-hidden">
+              <div className={`absolute top-0 right-0 px-4 py-1 rounded-bl-xl text-xs font-bold ${sheetsInfo.configured ? 'bg-emerald-900/50 text-emerald-300' : 'bg-amber-900/50 text-amber-300'}`}>
+                {sheetsInfo.configured ? '🟢 GOOGLE SHEETS ACTIVO' : '🟡 PENDIENTE URL /EXEC'}
+              </div>
+              <h2 className="text-xl font-bold mb-3 text-white border-b border-gray-800 pb-3 flex items-center gap-2">
+                📊 Motor Google Sheets
+              </h2>
+
+              <div className="mb-4 text-xs text-gray-300 space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-gray-400">Hoja vinculada:</span>
+                  <a
+                    href={KARAOKE_SPREADSHEET_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-emerald-400 hover:text-emerald-300 font-bold underline"
+                  >
+                    {KARAOKE_SPREADSHEET_NAME} ↗
+                  </a>
+                </div>
+                {sheetsInfo.scriptUrlMasked && (
+                  <div className="text-[11px] text-gray-400 font-mono truncate" title={sheetsInfo.scriptUrlMasked}>
+                    API: {sheetsInfo.scriptUrlMasked}
+                  </div>
+                )}
+                {sheetsInfo.tables && (
+                  <div className="grid grid-cols-2 gap-1.5 pt-2 text-[11px]">
+                    <div className="bg-gray-950 px-2.5 py-1.5 rounded border border-gray-800">usuarios: <strong className="text-emerald-400">{sheetsInfo.tables.usuarios ?? 0}</strong></div>
+                    <div className="bg-gray-950 px-2.5 py-1.5 rounded border border-gray-800">salas: <strong className="text-emerald-400">{sheetsInfo.tables.salas ?? 0}</strong></div>
+                    <div className="bg-gray-950 px-2.5 py-1.5 rounded border border-gray-800">cola TV: <strong className="text-emerald-400">{sheetsInfo.tables.lista_reproduccion ?? 0}</strong></div>
+                    <div className="bg-gray-950 px-2.5 py-1.5 rounded border border-gray-800">historial: <strong className="text-emerald-400">{sheetsInfo.tables.historial_canciones ?? 0}</strong></div>
+                  </div>
+                )}
+              </div>
+
+              <form onSubmit={conectarGoogleScript} className="space-y-3">
+                <div>
+                  <label className="text-xs font-bold text-gray-400">URL Web App de Google Apps Script (/exec)</label>
+                  <input
+                    type="url"
+                    placeholder="https://script.google.com/macros/s/.../exec"
+                    value={scriptUrlInput}
+                    onChange={(e) => setScriptUrlInput(e.target.value)}
+                    className="w-full bg-gray-950 border border-gray-700 rounded-lg p-2.5 mt-1 text-xs font-mono text-white focus:border-emerald-500 outline-none transition-colors"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={isConnectingSheets || !scriptUrlInput.trim()}
+                  className="w-full bg-emerald-700 hover:bg-emerald-600 disabled:opacity-50 font-bold text-sm tracking-wide py-2.5 rounded-xl transition-all"
+                >
+                  {isConnectingSheets ? 'Verificando Script...' : 'Conectar Google Script'}
+                </button>
+              </form>
+
+              <button
+                type="button"
+                onClick={migrarTablasASheets}
+                disabled={isMigratingSheets}
+                className="w-full mt-3 bg-gray-950 hover:bg-gray-800 border border-emerald-700/60 text-emerald-300 font-bold text-xs tracking-wide py-2.5 rounded-xl transition-all disabled:opacity-50"
+              >
+                {isMigratingSheets ? 'Migrando 5 tablas...' : '🔄 Migrar / Sincronizar 5 Tablas a Sheet'}
+              </button>
+            </div>
+
           </div>
 
           {/* Columna Derecha: Tabla de Sesiones */}
@@ -761,28 +913,12 @@ function AdminDashboard({ onLogout }: { onLogout: () => void }) {
 }
 
 export default function AppRouter() {
-  const [isSupabaseReady, setIsSupabaseReady] = useState(false);
+  const [isSupabaseReady] = useState(true);
   const [view, setView] = useState<'login' | 'tv' | 'remote' | 'admin'>('login');
   const [usuario, setUsuario] = useState('');
   const [password, setPassword] = useState('');
   const [clienteActual, setClienteActual] = useState<Cliente | null>(null);
   const [toast, setToast] = useState<{ message: string, type: 'error' | 'success' } | null>(null);
-
-  useEffect(() => {
-    // Inicialización dinámica para compatibilidad con compiladores modernos
-    if (typeof window !== 'undefined' && (window as any).supabase) {
-      initSupabase();
-      setIsSupabaseReady(true);
-      return;
-    }
-    const script = document.createElement('script');
-    script.src = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2';
-    script.onload = () => {
-      initSupabase();
-      setIsSupabaseReady(true);
-    };
-    document.head.appendChild(script);
-  }, []);
 
   const handleLogin = async (e: React.FormEvent, targetView: 'tv' | 'remote' | 'admin') => {
     e.preventDefault();
