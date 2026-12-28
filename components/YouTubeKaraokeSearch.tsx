@@ -160,32 +160,23 @@ export default function YouTubeKaraokeSearch({
     setSearchError(null);
   };
 
-  const previewQuery = buildPreviewKaraokeQuery(queryText);
-
   return (
     <div className="mb-5 pb-5 border-b border-gray-700/80">
       <div className="flex items-center justify-between mb-2">
         <label className="text-sm font-bold text-gray-200 flex items-center gap-1.5">
           <span className="text-red-500">▶</span> Buscar Canción en YouTube
         </label>
-        <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-purple-900/60 text-purple-300 border border-purple-700/50">
-          Auto: Karaoke
-        </span>
       </div>
 
-      {/* Barra de búsqueda integrada con prefijo fijo KARAOKE */}
+      {/* Barra de búsqueda limpia de ancho completo (prefijo karaoke interno automático) */}
       <div className="flex items-stretch bg-gray-950 border border-gray-700 rounded-xl overflow-hidden focus-within:border-purple-500 focus-within:ring-1 focus-within:ring-purple-500 transition-all">
-        <span className="flex items-center px-2.5 text-[11px] font-black uppercase tracking-wider bg-purple-950/70 text-purple-300 border-r border-gray-800 select-none whitespace-nowrap">
-          🎤 karaoke
-        </span>
-
         <input
           type="text"
           value={queryText}
           onChange={(e) => setQueryText(e.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder="Canción o artista..."
-          className="flex-1 min-w-0 bg-transparent px-3 py-3 text-sm text-white outline-none placeholder:text-gray-500"
+          placeholder="Escribe la canción o el artista..."
+          className="flex-1 min-w-0 bg-transparent px-4 py-3 text-sm text-white outline-none placeholder:text-gray-500"
         />
 
         {queryText && (
@@ -193,7 +184,7 @@ export default function YouTubeKaraokeSearch({
             type="button"
             onClick={handleClearSearch}
             title="Limpiar búsqueda"
-            className="px-2 text-gray-500 hover:text-gray-300 text-sm transition-colors"
+            className="px-2.5 text-gray-500 hover:text-gray-300 text-sm transition-colors"
           >
             ✕
           </button>
@@ -203,7 +194,7 @@ export default function YouTubeKaraokeSearch({
           type="button"
           onClick={handleManualSearchClick}
           disabled={isSearching || !queryText.trim()}
-          className="px-3.5 bg-red-600 hover:bg-red-500 disabled:bg-gray-800 disabled:text-gray-500 text-white font-bold text-xs tracking-wide transition-colors flex items-center gap-1 whitespace-nowrap"
+          className="px-4 bg-red-600 hover:bg-red-500 disabled:bg-gray-800 disabled:text-gray-500 text-white font-bold text-xs tracking-wide transition-colors flex items-center gap-1.5 whitespace-nowrap"
         >
           {isSearching ? (
             <span className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin inline-block" />
@@ -212,14 +203,6 @@ export default function YouTubeKaraokeSearch({
           )}
         </button>
       </div>
-
-      {/* Vista previa en tiempo real de la consulta con "karaoke" antepuesto */}
-      {previewQuery && (
-        <p className="text-[11px] text-gray-400 mt-1.5 truncate">
-          Buscando solo en YouTube:{' '}
-          <span className="text-purple-300 font-semibold">&ldquo;{appliedQuery || previewQuery}&rdquo;</span>
-        </p>
-      )}
 
       {searchError && (
         <div className="mt-2 p-2.5 rounded-lg bg-red-950/60 border border-red-800/60 text-red-300 text-xs">
@@ -322,7 +305,7 @@ export default function YouTubeKaraokeSearch({
 
       {!isSearching && isListExpanded && appliedQuery && results.length === 0 && !searchError && (
         <p className="mt-2 text-xs text-gray-400 text-center py-2">
-          No se encontraron videos para &ldquo;{appliedQuery}&rdquo;. Prueba con otro título.
+          No se encontraron videos para &ldquo;{queryText.trim()}&rdquo;. Prueba con otro título.
         </p>
       )}
     </div>
